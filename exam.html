@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>模拟考试 - AMC8 刷题平台</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <!-- Navigation -->
+    <nav class="navbar">
+        <div class="navbar-content">
+            <a href="index.html" class="navbar-brand">🏆 AMC8 刷题平台</a>
+            <ul class="navbar-nav">
+                <li><a href="index.html">首页</a></li>
+                <li><a href="practice.html">练习</a></li>
+                <li><a href="exam.html" class="active">模拟考试</a></li>
+                <li><a href="mistakes.html">错题本</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="container">
+        <!-- Start Screen -->
+        <div id="start-screen" class="card text-center" style="padding: 3rem;">
+            <h1 style="margin-bottom: 1rem;">📝 AMC8 模拟考试</h1>
+            <p class="text-muted mb-3">
+                考试时间: 40分钟<br>
+                题目数量: 25题<br>
+                每题1分，不倒扣分
+            </p>
+            <button class="btn btn-primary btn-lg" onclick="startExam()">
+                开始考试
+            </button>
+        </div>
+
+        <!-- Exam Screen -->
+        <div id="exam-screen" style="display: none;">
+            <!-- Exam Header -->
+            <div class="exam-header">
+                <div class="timer" id="timer">40:00</div>
+                <div class="question-progress" id="question-progress">
+                    <!-- Progress dots will be generated -->
+                </div>
+                <button class="btn btn-secondary" onclick="confirmSubmitExam()">
+                    提交试卷
+                </button>
+            </div>
+
+            <!-- Question Display -->
+            <div class="question-card" id="exam-question-container">
+                <!-- Question will be displayed here -->
+            </div>
+
+            <!-- Navigation -->
+            <div class="question-nav">
+                <button class="btn btn-secondary" id="exam-prev-btn">
+                    ← 上一题
+                </button>
+                <span id="exam-progress-text">1 / 25</span>
+                <button class="btn btn-primary" id="exam-next-btn">
+                    下一题 →
+                </button>
+            </div>
+        </div>
+
+        <!-- Results Screen -->
+        <div id="results-screen" style="display: none;">
+            <div class="card results-card">
+                <h1>🎉 考试完成！</h1>
+                <div class="score-display" id="final-score">0/25</div>
+                <div class="score-label" id="score-percentage">0%</div>
+                <div id="grade-message" style="font-size: 1.25rem; margin-bottom: 2rem;"></div>
+                <div style="display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap;">
+                    <button class="btn btn-primary" onclick="showReview()">
+                        查看解析
+                    </button>
+                    <button class="btn btn-secondary" onclick="location.reload()">
+                        重新考试
+                    </button>
+                    <a href="index.html" class="btn btn-outline">
+                        返回首页
+                    </a>
+                </div>
+            </div>
+
+            <!-- Review Section -->
+            <div id="review-section" style="display: none; margin-top: 2rem;">
+                <div class="card">
+                    <div class="card-header">📖 题目解析</div>
+                    <div id="review-list">
+                        <!-- Review items will be generated -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Confirm Submit Modal -->
+    <div class="modal-overlay" id="submit-modal">
+        <div class="modal-content">
+            <div class="modal-header">确认提交</div>
+            <div class="modal-body">
+                <p id="unanswered-warning"></p>
+                <p>确定要提交试卷吗？提交后无法修改。</p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal()">继续答题</button>
+                <button class="btn btn-primary" onclick="submitExam()">确认提交</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/storage.js"></script>
+    <script src="js/timer.js"></script>
+    <script src="js/stats.js"></script>
+    <script src="js/questions-data.js"></script>
+    <script>
+        let examQuestions = [];
+        let examAnswers = {};
+        let currentExamIndex = 0;
+        let examStarted = false;
+
+        function loadQuestions() {
+            return QUESTIONS_DATA.questions;
+        }
+
+        function startExam() {
+            const allQuestions = loadQuestions();
+
+            // Get random 25 questions (or all if less than 25)
+            const shuffled = [...allQuestions].sort(() => Math.random() - 0.5);
+            examQuestions = shuffled.slice(0, Math.min(25, shuffled.length));
+
+            // Reset state
+            examAnswers = {};
+            currentExamIndex = 0;
+            examStarted = true;
+
+            // Hide start screen, show exam screen
+            document.getElementById('start-screen').style.display = 'none';
+            document.getElementById('exam-screen').style.display = 'block';
+
+            // Generate progress dots
+            generateProgressDots();
+
+            // Show first question
+            showExamQuestion(0);
+
+            // Start timer (40 minutes)
+            Timer.start(40, updateTimerDisplay, () => {
+                alert('时间到！试卷将自动提交。');
+                submitExam();
+            });
+
+            // Setup navigation
+            setupExamNavigation();
+        }
+
+        function generateProgressDots() {
+            const container = document.getElementById('question-progress');
+            container.innerHTML = examQuestions.map((_, index) => `
+                <div class="progress-dot ${index === 0 ? 'current' : ''}"
+                     data-index="${index}"
+                     onclick="jumpToQuestion(${index})">
+                    ${index + 1}
+                </div>
+            `).join('');
+        }
+
+        function updateProgressDots() {
+            const dots = document.querySelectorAll('.progress-dot');
+            dots.forEach((dot, index) => {
+                dot.classList.remove('current');
+                if (index === currentExamIndex) {
+                    dot.classList.add('current');
+                }
+                if (examAnswers[index] !== undefined) {
+                    dot.classList.add('answered');
+                }
+            });
+        }
+
+        function showExamQuestion(index) {
+            currentExamIndex = index;
+            const question = examQuestions[index];
+            const container = document.getElementById('exam-question-container');
+
+            container.innerHTML = `
+                <div class="question-header">
+                    <div class="question-info">
+                        <span class="question-badge">第 ${index + 1} 题</span>
+                        <span class="question-badge">${question.year} #${question.number}</span>
+                    </div>
+                </div>
+                <div class="question-text">${question.problem}</div>
+                <div class="choices-list">
+                    ${question.choices.map((choice, i) => {
+                        const letter = String.fromCharCode(65 + i);
+                        const isSelected = examAnswers[index] === letter;
+                        return `
+                            <label class="choice-item ${isSelected ? 'selected' : ''}" data-answer="${letter}">
+                                <input type="radio" name="exam-answer" value="${letter}" ${isSelected ? 'checked' : ''}>
+                                <span class="choice-letter">${letter}</span>
+                                <span class="choice-text">${choice.substring(3)}</span>
+                            </label>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+
+            // Setup choice listeners
+            const choices = container.querySelectorAll('.choice-item');
+            choices.forEach(choice => {
+                choice.addEventListener('click', () => {
+                    choices.forEach(c => c.classList.remove('selected'));
+                    choice.classList.add('selected');
+                    examAnswers[index] = choice.dataset.answer;
+                    updateProgressDots();
+                });
+            });
+
+            // Update progress
+            document.getElementById('exam-progress-text').textContent =
+                `${index + 1} / ${examQuestions.length}`;
+
+            updateProgressDots();
+        }
+
+        function setupExamNavigation() {
+            document.getElementById('exam-prev-btn').addEventListener('click', () => {
+                if (currentExamIndex > 0) {
+                    showExamQuestion(currentExamIndex - 1);
+                }
+            });
+
+            document.getElementById('exam-next-btn').addEventListener('click', () => {
+                if (currentExamIndex < examQuestions.length - 1) {
+                    showExamQuestion(currentExamIndex + 1);
+                }
+            });
+        }
+
+        function jumpToQuestion(index) {
+            showExamQuestion(index);
+        }
+
+        function updateTimerDisplay(timeString, seconds) {
+            const timerEl = document.getElementById('timer');
+            timerEl.textContent = timeString;
+            timerEl.className = 'timer ' + Timer.getStatusClass(seconds);
+        }
+
+        function confirmSubmitExam() {
+            const unanswered = examQuestions.length - Object.keys(examAnswers).length;
+            const warning = document.getElementById('unanswered-warning');
+
+            if (unanswered > 0) {
+                warning.textContent = `你还有 ${unanswered} 道题没有作答。`;
+                warning.style.color = 'var(--error-color)';
+            } else {
+                warning.textContent = '你已完成所有题目。';
+                warning.style.color = 'var(--success-color)';
+            }
+
+            document.getElementById('submit-modal').classList.add('show');
+        }
+
+        function closeModal() {
+            document.getElementById('submit-modal').classList.remove('show');
+        }
+
+        function submitExam() {
+            Timer.stop();
+            closeModal();
+
+            // Calculate score
+            let score = 0;
+            const results = [];
+
+            examQuestions.forEach((question, index) => {
+                const userAnswer = examAnswers[index] || null;
+                const isCorrect = userAnswer === question.answer;
+
+                if (isCorrect) {
+                    score++;
+                } else if (userAnswer) {
+                    // Record wrong answer
+                    Storage.recordAttempt(question.id, false);
+                }
+
+                results.push({
+                    question: question,
+                    userAnswer: userAnswer,
+                    isCorrect: isCorrect
+                });
+            });
+
+            // Save exam result
+            Storage.saveExamResult(score, examQuestions.length, examAnswers);
+
+            // Show results
+            showResults(score, results);
+        }
+
+        function showResults(score, results) {
+            document.getElementById('exam-screen').style.display = 'none';
+            document.getElementById('results-screen').style.display = 'block';
+
+            const total = examQuestions.length;
+            const percentage = Math.round((score / total) * 100);
+            const grade = Stats.calculateGrade(score, total);
+
+            document.getElementById('final-score').textContent = `${score}/${total}`;
+            document.getElementById('score-percentage').textContent = `正确率: ${percentage}%`;
+            document.getElementById('grade-message').textContent = grade.message;
+            document.getElementById('grade-message').className = `text-${grade.color}`;
+
+            // Generate review list
+            window.examResults = results;
+        }
+
+        function showReview() {
+            const reviewSection = document.getElementById('review-section');
+            reviewSection.style.display = 'block';
+
+            const reviewList = document.getElementById('review-list');
+            reviewList.innerHTML = window.examResults.map((result, index) => {
+                const q = result.question;
+                const statusClass = result.isCorrect ? 'correct' : (result.userAnswer ? 'wrong' : '');
+                const statusText = result.isCorrect ? '✓ 正确' : (result.userAnswer ? '✗ 错误' : '未作答');
+
+                return `
+                    <div class="mistake-item" style="border-left-color: ${result.isCorrect ? 'var(--success-color)' : 'var(--error-color)'};">
+                        <div class="mistake-header">
+                            <div class="mistake-info">
+                                <span class="question-badge">第 ${index + 1} 题</span>
+                                <span class="question-badge">${q.year} #${q.number}</span>
+                                <span class="difficulty-badge difficulty-${q.difficulty}">
+                                    ${statusText}
+                                </span>
+                            </div>
+                        </div>
+                        <div class="question-text" style="font-size: 1rem; margin-bottom: 1rem;">
+                            ${q.problem}
+                        </div>
+                        <div style="margin-bottom: 1rem;">
+                            ${result.userAnswer
+                                ? `<strong>你的答案:</strong> ${result.userAnswer}`
+                                : '<strong>你的答案:</strong> 未作答'}
+                            <br>
+                            <strong>正确答案:</strong> ${q.answer}
+                        </div>
+                        <div class="solution-box show" style="margin-top: 0;">
+                            <div class="solution-header">📖 解析</div>
+                            <div class="solution-content">${q.solution}</div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // Scroll to review section
+            reviewSection.scrollIntoView({ behavior: 'smooth' });
+        }
+    </script>
+</body>
+</html>

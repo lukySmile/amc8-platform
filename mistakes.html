@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>错题本 - AMC8 刷题平台</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <!-- Navigation -->
+    <nav class="navbar">
+        <div class="navbar-content">
+            <a href="index.html" class="navbar-brand">🏆 AMC8 刷题平台</a>
+            <ul class="navbar-nav">
+                <li><a href="index.html">首页</a></li>
+                <li><a href="practice.html">练习</a></li>
+                <li><a href="exam.html">模拟考试</a></li>
+                <li><a href="mistakes.html" class="active">错题本</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="container">
+        <!-- Stats -->
+        <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">
+            <div class="stat-card" style="background: linear-gradient(135deg, #dc2626, #991b1b);">
+                <div class="stat-value" id="wrong-count">0</div>
+                <div class="stat-label">待复习</div>
+            </div>
+            <div class="stat-card success">
+                <div class="stat-value" id="mastered-count">0</div>
+                <div class="stat-label">已掌握</div>
+            </div>
+        </div>
+
+        <!-- Filter Tabs -->
+        <div class="card">
+            <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+                <button class="btn btn-primary active" id="filter-wrong" onclick="showWrong()">
+                    待复习
+                </button>
+                <button class="btn btn-outline" id="filter-mastered" onclick="showMastered()">
+                    已掌握
+                </button>
+                <button class="btn btn-outline" id="filter-bookmarks" onclick="showBookmarks()">
+                    收藏夹
+                </button>
+            </div>
+        </div>
+
+        <!-- Mistakes List -->
+        <div id="mistakes-container">
+            <div class="empty-state">
+                <div class="empty-icon">🎉</div>
+                <div class="empty-title">太棒了！</div>
+                <p class="text-muted">你还没有做错过任何题目</p>
+                <a href="practice.html" class="btn btn-primary mt-2">开始练习</a>
+            </div>
+        </div>
+
+        <!-- Practice Modal -->
+        <div class="modal-overlay" id="practice-modal">
+            <div class="modal-content" style="max-width: 800px;">
+                <div id="modal-question-container">
+                    <!-- Question will be displayed here -->
+                </div>
+                <div class="modal-footer" style="margin-top: 1.5rem;">
+                    <button class="btn btn-secondary" onclick="closePracticeModal()">关闭</button>
+                    <button class="btn btn-primary" id="modal-submit-btn" onclick="submitModalAnswer()">提交答案</button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="js/storage.js"></script>
+    <script src="js/stats.js"></script>
+    <script src="js/questions-data.js"></script>
+    <script>
+        let allQuestions = [];
+        let currentFilter = 'wrong';
+        let modalQuestion = null;
+        let modalAnswer = null;
+        let modalSubmitted = false;
+
+        document.addEventListener('DOMContentLoaded', function() {
+            loadQuestions();
+            updateStats();
+            showWrong();
+        });
+
+        function loadQuestions() {
+            allQuestions = QUESTIONS_DATA.questions;
+        }
+
+        function updateStats() {
+            const wrongProblems = Storage.getActiveWrongProblems();
+            const masteredProblems = Storage.getMasteredProblems();
+
+            document.getElementById('wrong-count').textContent = wrongProblems.length;
+            document.getElementById('mastered-count').textContent = masteredProblems.length;
+        }
+
+        function updateFilterButtons(activeId) {
+            ['filter-wrong', 'filter-mastered', 'filter-bookmarks'].forEach(id => {
+                const btn = document.getElementById(id);
+                if (id === activeId) {
+                    btn.className = 'btn btn-primary active';
+                } else {
+                    btn.className = 'btn btn-outline';
+                }
+            });
+        }
+
+        function showWrong() {
+            currentFilter = 'wrong';
+            updateFilterButtons('filter-wrong');
+
+            const wrongIds = Storage.getActiveWrongProblems();
+            const questions = wrongIds.map(id => allQuestions.find(q => q.id === id)).filter(q => q);
+
+            renderQuestionList(questions, '待复习的错题', {
+                showMasterButton: true,
+                emptyMessage: '太棒了！你还没有做错过任何题目'
+            });
+        }
+
+        function showMastered() {
+            currentFilter = 'mastered';
+            updateFilterButtons('filter-mastered');
+
+            const masteredIds = Storage.getMasteredProblems();
+            const questions = masteredIds.map(id => allQuestions.find(q => q.id === id)).filter(q => q);
+
+            renderQuestionList(questions, '已掌握的题目', {
+                showUnmasterButton: true,
+                emptyMessage: '还没有标记任何题目为已掌握'
+            });
+        }
+
+        function showBookmarks() {
+            currentFilter = 'bookmarks';
+            updateFilterButtons('filter-bookmarks');
+
+            const bookmarkIds = Storage.getBookmarks();
+            const questions = bookmarkIds.map(id => allQuestions.find(q => q.id === id)).filter(q => q);
+
+            renderQuestionList(questions, '收藏的题目', {
+                showRemoveBookmark: true,
+                emptyMessage: '还没有收藏任何题目'
+            });
+        }
+
+        function renderQuestionList(questions, title, options = {}) {
+            const container = document.getElementById('mistakes-container');
+
+            if (questions.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-icon">🎉</div>
+                        <div class="empty-title">${options.emptyMessage || '没有题目'}</div>
+                        <a href="practice.html" class="btn btn-primary mt-2">开始练习</a>
+                    </div>
+                `;
+                return;
+            }
+
+            const difficultyLabels = { 1: '简单', 2: '中等', 3: '困难' };
+
+            container.innerHTML = questions.map(q => `
+                <div class="mistake-item">
+                    <div class="mistake-header">
+                        <div class="mistake-info">
+                            <span class="question-badge">${q.year} #${q.number}</span>
+                            <span class="difficulty-badge difficulty-${q.difficulty}">
+                                ${difficultyLabels[q.difficulty] || '未知'}
+                            </span>
+                        </div>
+                    </div>
+                    <div class="mistake-preview">
+                        ${q.problem.substring(0, 150)}${q.problem.length > 150 ? '...' : ''}
+                    </div>
+                    <div class="mistake-actions">
+                        <button class="btn btn-primary" onclick="practiceQuestion('${q.id}')">
+                            重新练习
+                        </button>
+                        ${options.showMasterButton ? `
+                            <button class="btn btn-success" onclick="markMastered('${q.id}')">
+                                标记已掌握
+                            </button>
+                        ` : ''}
+                        ${options.showUnmasterButton ? `
+                            <button class="btn btn-secondary" onclick="unmarkMastered('${q.id}')">
+                                移回错题本
+                            </button>
+                        ` : ''}
+                        ${options.showRemoveBookmark ? `
+                            <button class="btn btn-secondary" onclick="removeBookmark('${q.id}')">
+                                取消收藏
+                            </button>
+                        ` : ''}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function practiceQuestion(questionId) {
+            const question = allQuestions.find(q => q.id === questionId);
+            if (!question) return;
+
+            modalQuestion = question;
+            modalAnswer = null;
+            modalSubmitted = false;
+
+            const container = document.getElementById('modal-question-container');
+            const difficultyLabels = { 1: '简单', 2: '中等', 3: '困难' };
+
+            container.innerHTML = `
+                <div class="question-header">
+                    <div class="question-info">
+                        <span class="question-badge">${question.year} #${question.number}</span>
+                        <span class="difficulty-badge difficulty-${question.difficulty}">
+                            ${difficultyLabels[question.difficulty] || '未知'}
+                        </span>
+                    </div>
+                </div>
+                <div class="question-text">${question.problem}</div>
+                <div class="choices-list">
+                    ${question.choices.map((choice, index) => {
+                        const letter = String.fromCharCode(65 + index);
+                        return `
+                            <label class="choice-item modal-choice" data-answer="${letter}">
+                                <input type="radio" name="modal-answer" value="${letter}">
+                                <span class="choice-letter">${letter}</span>
+                                <span class="choice-text">${choice.substring(3)}</span>
+                            </label>
+                        `;
+                    }).join('')}
+                </div>
+                <div class="solution-box" id="modal-solution-box">
+                    <div class="solution-header">📖 解析</div>
+                    <div class="solution-content">${question.solution}</div>
+                </div>
+            `;
+
+            // Setup choice listeners
+            const choices = container.querySelectorAll('.modal-choice');
+            choices.forEach(choice => {
+                choice.addEventListener('click', () => {
+                    if (!modalSubmitted) {
+                        choices.forEach(c => c.classList.remove('selected'));
+                        choice.classList.add('selected');
+                        modalAnswer = choice.dataset.answer;
+                    }
+                });
+            });
+
+            // Reset submit button
+            document.getElementById('modal-submit-btn').style.display = 'inline-block';
+            document.getElementById('modal-submit-btn').textContent = '提交答案';
+
+            // Show modal
+            document.getElementById('practice-modal').classList.add('show');
+        }
+
+        function submitModalAnswer() {
+            if (modalSubmitted) {
+                closePracticeModal();
+                return;
+            }
+
+            if (!modalAnswer) {
+                alert('请先选择一个答案！');
+                return;
+            }
+
+            const isCorrect = modalAnswer === modalQuestion.answer;
+            modalSubmitted = true;
+
+            // Show result
+            const choices = document.querySelectorAll('.modal-choice');
+            choices.forEach(choice => {
+                const answer = choice.dataset.answer;
+                if (answer === modalQuestion.answer) {
+                    choice.classList.add('correct');
+                } else if (answer === modalAnswer && !isCorrect) {
+                    choice.classList.add('wrong');
+                }
+            });
+
+            // Show solution
+            document.getElementById('modal-solution-box').classList.add('show');
+
+            // Update button
+            document.getElementById('modal-submit-btn').textContent = '关闭';
+
+            // If correct, offer to mark as mastered
+            if (isCorrect && currentFilter === 'wrong') {
+                setTimeout(() => {
+                    if (confirm('答对了！是否标记为已掌握？')) {
+                        markMastered(modalQuestion.id);
+                        closePracticeModal();
+                    }
+                }, 500);
+            }
+        }
+
+        function closePracticeModal() {
+            document.getElementById('practice-modal').classList.remove('show');
+        }
+
+        function markMastered(questionId) {
+            Storage.markAsMastered(questionId);
+            updateStats();
+            if (currentFilter === 'wrong') {
+                showWrong();
+            }
+        }
+
+        function unmarkMastered(questionId) {
+            Storage.unmarkMastered(questionId);
+            updateStats();
+            if (currentFilter === 'mastered') {
+                showMastered();
+            }
+        }
+
+        function removeBookmark(questionId) {
+            Storage.toggleBookmark(questionId);
+            if (currentFilter === 'bookmarks') {
+                showBookmarks();
+            }
+        }
+    </script>
+</body>
+</html>

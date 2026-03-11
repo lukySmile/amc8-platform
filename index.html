@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AMC8 刷题平台</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <!-- Navigation -->
+    <nav class="navbar">
+        <div class="navbar-content">
+            <a href="index.html" class="navbar-brand">🏆 AMC8 刷题平台</a>
+            <ul class="navbar-nav">
+                <li><a href="index.html" class="active">首页</a></li>
+                <li><a href="practice.html">练习</a></li>
+                <li><a href="exam.html">模拟考试</a></li>
+                <li><a href="mistakes.html">错题本</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="container">
+        <!-- Statistics Cards -->
+        <section class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-value" id="total-completed">0</div>
+                <div class="stat-label">已完成题目</div>
+            </div>
+            <div class="stat-card success">
+                <div class="stat-value" id="accuracy-rate">0%</div>
+                <div class="stat-label">正确率</div>
+            </div>
+            <div class="stat-card warning">
+                <div class="stat-value" id="streak-days">0</div>
+                <div class="stat-label">连续学习天数</div>
+            </div>
+        </section>
+
+        <!-- Quick Actions -->
+        <section class="quick-actions">
+            <a href="practice.html" class="action-card">
+                <div class="action-icon">📝</div>
+                <div class="action-title">开始练习</div>
+                <div class="action-desc">按年份选择题目进行练习</div>
+            </a>
+            <a href="exam.html" class="action-card">
+                <div class="action-icon">⏱️</div>
+                <div class="action-title">模拟考试</div>
+                <div class="action-desc">40分钟25题真实模拟</div>
+            </a>
+            <a href="mistakes.html" class="action-card">
+                <div class="action-icon">📖</div>
+                <div class="action-title">错题本</div>
+                <div class="action-desc">复习做错的题目</div>
+            </a>
+        </section>
+
+        <!-- Recent Activity & Stats -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.5rem;">
+            <!-- Recent Activity -->
+            <div class="card">
+                <div class="card-header">📊 学习统计</div>
+                <div id="stats-detail">
+                    <p><strong>总做题数:</strong> <span id="stat-total">0</span></p>
+                    <p><strong>正确数:</strong> <span id="stat-correct">0</span></p>
+                    <p><strong>错题数:</strong> <span id="stat-wrong">0</span></p>
+                    <p><strong>模拟考试:</strong> <span id="stat-exams">0</span> 次</p>
+                    <p><strong>平均分:</strong> <span id="stat-avg">-</span></p>
+                </div>
+            </div>
+
+            <!-- Last Exam -->
+            <div class="card">
+                <div class="card-header">🏆 最近考试</div>
+                <div id="last-exam-info">
+                    <p class="text-muted">还没有参加过模拟考试</p>
+                    <a href="exam.html" class="btn btn-primary mt-2">开始模拟考试</a>
+                </div>
+            </div>
+        </div>
+
+        <!-- Exam History -->
+        <div class="card mt-3" id="exam-history-section" style="display: none;">
+            <div class="card-header">📈 考试历史</div>
+            <div id="exam-history-list"></div>
+        </div>
+    </main>
+
+    <script src="js/storage.js"></script>
+    <script src="js/stats.js"></script>
+    <script>
+        // Initialize dashboard
+        document.addEventListener('DOMContentLoaded', function() {
+            updateDashboard();
+        });
+
+        function updateDashboard() {
+            const stats = Storage.getStats();
+
+            // Update stat cards
+            document.getElementById('total-completed').textContent = stats.totalCompleted;
+            document.getElementById('accuracy-rate').textContent = stats.accuracy + '%';
+            document.getElementById('streak-days').textContent = stats.streak;
+
+            // Update detailed stats
+            document.getElementById('stat-total').textContent = stats.totalCompleted;
+            document.getElementById('stat-correct').textContent = stats.totalCorrect;
+            document.getElementById('stat-wrong').textContent = stats.totalWrong;
+            document.getElementById('stat-exams').textContent = stats.examsTaken;
+            document.getElementById('stat-avg').textContent = stats.examsTaken > 0
+                ? stats.avgExamScore + '%'
+                : '-';
+
+            // Update last exam info
+            if (stats.lastExam) {
+                const lastExamInfo = document.getElementById('last-exam-info');
+                lastExamInfo.innerHTML = `
+                    <div style="text-align: center;">
+                        <div class="score-display" style="font-size: 2.5rem;">${stats.lastExam.score}/${stats.lastExam.total}</div>
+                        <div class="text-muted mb-2">${Stats.formatDate(stats.lastExam.date)}</div>
+                        <div class="text-success" style="font-size: 1.25rem;">正确率: ${stats.lastExam.percentage}%</div>
+                        <a href="exam.html" class="btn btn-primary mt-2">再考一次</a>
+                    </div>
+                `;
+            }
+
+            // Show exam history if any
+            const examHistory = Storage.getExamHistory();
+            if (examHistory.length > 0) {
+                const historySection = document.getElementById('exam-history-section');
+                historySection.style.display = 'block';
+
+                const historyList = document.getElementById('exam-history-list');
+                historyList.innerHTML = examHistory
+                    .slice(-10) // Show last 10 exams
+                    .reverse()
+                    .map((exam, index) => `
+                        <div class="activity-item">
+                            <div class="activity-icon ${exam.percentage >= 70 ? 'correct' : 'wrong'}">
+                                ${exam.percentage >= 70 ? '✓' : '✗'}
+                            </div>
+                            <div class="activity-text">
+                                <strong>${exam.score}/${exam.total}</strong> (${exam.percentage}%)
+                            </div>
+                            <div class="activity-time">${Stats.getRelativeTime(exam.date)}</div>
+                        </div>
+                    `).join('');
+            }
+        }
+    </script>
+</body>
+</html>

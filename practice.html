@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>练习 - AMC8 刷题平台</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <!-- Navigation -->
+    <nav class="navbar">
+        <div class="navbar-content">
+            <a href="index.html" class="navbar-brand">🏆 AMC8 刷题平台</a>
+            <ul class="navbar-nav">
+                <li><a href="index.html">首页</a></li>
+                <li><a href="practice.html" class="active">练习</a></li>
+                <li><a href="exam.html">模拟考试</a></li>
+                <li><a href="mistakes.html">错题本</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="container">
+        <!-- Year Selector -->
+        <div class="card">
+            <div class="card-header">📅 选择年份</div>
+            <div class="year-selector" id="year-selector">
+                <!-- Years will be populated by JavaScript -->
+            </div>
+        </div>
+
+        <!-- Question Display -->
+        <div class="question-card" id="question-container">
+            <div class="empty-state">
+                <div class="empty-icon">📚</div>
+                <div class="empty-title">选择年份开始练习</div>
+                <p class="text-muted">从上方选择一个年份来查看题目</p>
+            </div>
+        </div>
+
+        <!-- Navigation Buttons -->
+        <div class="question-nav" id="question-nav" style="display: none;">
+            <button class="btn btn-secondary" id="prev-btn" disabled>
+                ← 上一题
+            </button>
+            <div>
+                <span id="progress-text">1 / 25</span>
+            </div>
+            <button class="btn btn-primary" id="submit-btn">
+                提交答案
+            </button>
+            <button class="btn btn-primary" id="next-btn" style="display: none;">
+                下一题 →
+            </button>
+        </div>
+    </main>
+
+    <script src="js/storage.js"></script>
+    <script src="js/stats.js"></script>
+    <script src="js/questions-data.js"></script>
+    <script>
+        let questions = [];
+        let currentIndex = 0;
+        let selectedAnswer = null;
+        let isAnswerSubmitted = false;
+
+        document.addEventListener('DOMContentLoaded', function() {
+            loadQuestions();
+            setupYearSelector();
+            setupNavigation();
+        });
+
+        function loadQuestions() {
+            questions = QUESTIONS_DATA.questions;
+        }
+
+        function setupYearSelector() {
+            const years = [...new Set(questions.map(q => q.year))].sort((a, b) => b - a);
+            const container = document.getElementById('year-selector');
+
+            // Add "All" button
+            const allBtn = document.createElement('button');
+            allBtn.className = 'year-btn';
+            allBtn.textContent = '全部';
+            allBtn.addEventListener('click', () => selectYear(null, allBtn));
+            container.appendChild(allBtn);
+
+            // Add year buttons
+            years.forEach(year => {
+                const btn = document.createElement('button');
+                btn.className = 'year-btn';
+                btn.textContent = year;
+                btn.addEventListener('click', () => selectYear(year, btn));
+                container.appendChild(btn);
+            });
+        }
+
+        function selectYear(year, button) {
+            // Update button styles
+            document.querySelectorAll('.year-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            button.classList.add('active');
+
+            // Filter questions
+            const filteredQuestions = year
+                ? questions.filter(q => q.year === year)
+                : [...questions];
+
+            if (filteredQuestions.length > 0) {
+                currentIndex = 0;
+                window.filteredQuestions = filteredQuestions;
+                showQuestion(filteredQuestions[0]);
+                document.getElementById('question-nav').style.display = 'flex';
+                updateProgress();
+            }
+        }
+
+        function showQuestion(question) {
+            selectedAnswer = null;
+            isAnswerSubmitted = false;
+
+            const container = document.getElementById('question-container');
+            const difficultyLabels = { 1: '简单', 2: '中等', 3: '困难' };
+            const isBookmarked = Storage.isBookmarked(question.id);
+
+            container.innerHTML = `
+                <div class="question-header">
+                    <div class="question-info">
+                        <span class="question-badge">${question.year} #${question.number}</span>
+                        <span class="difficulty-badge difficulty-${question.difficulty}">
+                            ${difficultyLabels[question.difficulty] || '未知'}
+                        </span>
+                    </div>
+                    <button class="btn btn-outline bookmark-btn" data-id="${question.id}">
+                        ${isBookmarked ? '★ 已收藏' : '☆ 收藏'}
+                    </button>
+                </div>
+                <div class="question-text">${question.problem}</div>
+                <div class="choices-list">
+                    ${question.choices.map((choice, index) => {
+                        const letter = String.fromCharCode(65 + index);
+                        return `
+                            <label class="choice-item" data-answer="${letter}">
+                                <input type="radio" name="answer" value="${letter}">
+                                <span class="choice-letter">${letter}</span>
+                                <span class="choice-text">${choice.substring(3)}</span>
+                            </label>
+                        `;
+                    }).join('')}
+                </div>
+                <div class="solution-box" id="solution-box">
+                    <div class="solution-header">📖 解析</div>
+                    <div class="solution-content">${question.solution}</div>
+                </div>
+            `;
+
+            // Setup choice selection
+            setupChoiceListeners();
+
+            // Setup bookmark button
+            const bookmarkBtn = container.querySelector('.bookmark-btn');
+            bookmarkBtn.addEventListener('click', () => {
+                const isNowBookmarked = Storage.toggleBookmark(question.id);
+                bookmarkBtn.textContent = isNowBookmarked ? '★ 已收藏' : '☆ 收藏';
+            });
+
+            // Reset buttons
+            document.getElementById('submit-btn').style.display = 'inline-block';
+            document.getElementById('next-btn').style.display = 'none';
+        }
+
+        function setupChoiceListeners() {
+            const choices = document.querySelectorAll('.choice-item');
+            choices.forEach(choice => {
+                choice.addEventListener('click', () => {
+                    if (!isAnswerSubmitted) {
+                        choices.forEach(c => c.classList.remove('selected'));
+                        choice.classList.add('selected');
+                        selectedAnswer = choice.dataset.answer;
+                    }
+                });
+            });
+        }
+
+        function setupNavigation() {
+            // Previous button
+            document.getElementById('prev-btn').addEventListener('click', () => {
+                if (currentIndex > 0) {
+                    currentIndex--;
+                    showQuestion(window.filteredQuestions[currentIndex]);
+                    updateProgress();
+                }
+            });
+
+            // Submit button
+            document.getElementById('submit-btn').addEventListener('click', submitAnswer);
+
+            // Next button
+            document.getElementById('next-btn').addEventListener('click', () => {
+                if (currentIndex < window.filteredQuestions.length - 1) {
+                    currentIndex++;
+                    showQuestion(window.filteredQuestions[currentIndex]);
+                    updateProgress();
+                }
+            });
+        }
+
+        function submitAnswer() {
+            if (!selectedAnswer) {
+                alert('请先选择一个答案！');
+                return;
+            }
+
+            const question = window.filteredQuestions[currentIndex];
+            const isCorrect = selectedAnswer === question.answer;
+
+            // Record the attempt
+            Storage.recordAttempt(question.id, isCorrect);
+
+            // Show result
+            isAnswerSubmitted = true;
+            const choices = document.querySelectorAll('.choice-item');
+            choices.forEach(choice => {
+                const answer = choice.dataset.answer;
+                if (answer === question.answer) {
+                    choice.classList.add('correct');
+                } else if (answer === selectedAnswer && !isCorrect) {
+                    choice.classList.add('wrong');
+                }
+            });
+
+            // Show solution
+            document.getElementById('solution-box').classList.add('show');
+
+            // Update buttons
+            document.getElementById('submit-btn').style.display = 'none';
+            document.getElementById('next-btn').style.display = 'inline-block';
+        }
+
+        function updateProgress() {
+            const total = window.filteredQuestions ? window.filteredQuestions.length : 0;
+            document.getElementById('progress-text').textContent = `${currentIndex + 1} / ${total}`;
+            document.getElementById('prev-btn').disabled = currentIndex === 0;
+
+            // Check if on last question
+            if (currentIndex >= total - 1) {
+                document.getElementById('next-btn').textContent = '完成';
+            } else {
+                document.getElementById('next-btn').textContent = '下一题 →';
+            }
+        }
+    </script>
+</body>
+</html>
